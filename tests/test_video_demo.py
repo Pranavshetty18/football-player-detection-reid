@@ -107,7 +107,8 @@ def test_run_summary_counts_and_json_round_trip(tmp_path):
     assert data["stitches"] == 1
     by_id = {t["id"]: t for t in data["tracks"]}
     assert by_id[1] == {"id": 1, "first_frame": 1, "last_frame": 3,
-                        "frames_seen": 3}
+                        "frames_seen": 3, "segments": 1, "reentries": 0}
+    assert by_id[2]["segments"] == 2  # absent frame 2, back frame 3
     assert by_id[2]["frames_seen"] == 2
     assert data["avg_tracks_per_frame"] == round(5 / 3, 3)
 

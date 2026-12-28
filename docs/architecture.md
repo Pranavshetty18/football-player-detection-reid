@@ -12,14 +12,14 @@ flowchart LR
         YOLO["YOLOv11 + OpenCV<br/>src/detector.py<br/>(lazy imports, optional)"]
         SIM["Synthetic pitch simulator<br/>src/simulator.py<br/>(known ground truth)"]
     end
-    YOLO -->|"Detection(box, score,<br/>jersey histogram)"| TRK
-    SIM -->|"Detection(box, score,<br/>jersey histogram)"| TRK
+    YOLO -->|"Detection(box, score,<br/>appearance descriptor)"| TRK
+    SIM -->|"Detection(box, score,<br/>appearance descriptor)"| TRK
     CFG["TrackerConfig<br/>src/config.py<br/>(validated, JSON-loadable)"] --> TRK
     subgraph TRK["Tracker — src/tracker.py"]
         DEDUP["exact-duplicate removal"] --> S1["stage 1: high-confidence<br/>association"]
         S1 --> S2["stage 2: low-confidence<br/>rescue (existing tracks only)"]
         S2 --> AGE["age unmatched tracks;<br/>retire past max_age"]
-        AGE --> BIRTH["birth new tracks /<br/>stitch dead tracklets"]
+        AGE --> BIRTH["gallery re-entry (persistent) /<br/>stitch / birth new tracks"]
     end
     TRK -->|"live tracks (id, box)"| OUT["annotated video<br/>scripts/run_video.py"]
     TRK -->|"live tracks (id, box)"| MET["metrics — src/metrics.py<br/>ID switches · fragmentation · coverage"]
@@ -29,13 +29,13 @@ flowchart LR
 The same pipeline in plain text:
 
 ```
-frame ──► YOLOv11 person boxes ──► OpenCV jersey hue histogram ──┐
+frame ──► YOLOv11 person boxes ──► OpenCV multi-part appearance descriptor ──┐
                                                                  ▼
 simulator ──► noisy detections + ground truth ──► Tracker.update(detections)
                                                      │  1. drop exact duplicates
                                                      │  2. stage 1: score >= high_thresh
                                                      │  3. stage 2: low score rescues only
-                                                     │  4. age / retire / stitch / birth
+                                                     │  4. age / retire / re-enter / stitch / birth
                                                      ▼
                                               live tracks (id, box)
 ```
@@ -46,10 +46,10 @@ simulator ──► noisy detections + ground truth ──► Tracker.update(det
 |---|---|---|
 | `src/geometry.py` | `Detection` dataclass, IoU, greedy NMS — from scratch | stdlib |
 | `src/config.py` | `TrackerConfig`: every hyperparameter, validated, JSON round-trip | stdlib |
-| `src/tracker.py` | two-stage association, motion+appearance cost, tracklet stitching | stdlib |
+| `src/tracker.py` | two-stage association, appearance galleries, stitching, persistent re-ID | stdlib |
 | `src/simulator.py` | synthetic pitch: crossings, occlusions, detector noise, ground truth | stdlib |
 | `src/metrics.py` | ID switches, fragmentation, coverage — from scratch | stdlib |
-| `src/detector.py` | YOLOv11 (ultralytics) + OpenCV jersey histogram, lazy imports | optional |
+| `src/detector.py` | YOLOv11 (ultralytics) + OpenCV appearance descriptor, lazy imports | optional |
 | `scripts/evaluate.py` | ablation variants vs the simulator | stdlib |
 | `scripts/sweep.py` | one-parameter-at-a-time sweep → `docs/ablations.md` | stdlib |
 | `scripts/run_video.py` | tracker over a real video file | optional |
@@ -61,16 +61,16 @@ constant-velocity predicted centre):
 
 ```
 cost = predicted_centre_distance
-     + appearance_weight * histogram_distance(track_jersey, det_jersey)
+     + appearance_weight * gallery_distance(track, det)
      - 30 * IoU(track_box, det_box)
 ```
 
 - **Motion alone** swaps identities at crossings: both players are near
   both predictions.
-- **Appearance alone** cannot separate teammates in identical kits, and
-  the histogram is only 4 hue bins.
+- **Appearance alone** cannot reliably separate teammates in identical
+  kits; the multi-part descriptor (hair/torso/shorts/legs) helps weakly.
 - The sum survives both failure modes; the sweep in `docs/ablations.md`
-  shows ID switches falling 80 → 43 as `appearance_weight` goes 0 → 60
+  shows ID switches falling 80 → 41 as `appearance_weight` goes 0 → 60
   (synthetic, 3 seeds) and saturating after that.
 
 Assignment is greedy by ascending cost, not Hungarian: at ≤22 players the
@@ -81,24 +81,22 @@ oversight — see `docs/failure-modes.md`.
 ## Track lifecycle
 
 ```
-            high-conf detection, no match, no stitch candidate
-  (none) ───────────────────────────────────────────────► LIVE
-                                                             │  ▲
-                                          matched (stage 1/2)│  │ matched
-                                                             ▼  │
-                                                           LIVE (age reset)
-                                                             │
-                                          unmatched each frame, age += 1
-                                                             │
-                                              age > max_age  ▼
-  LIVE ───────────────────────────────────────────────► DEAD POOL
-                                                             │
-              new detection near extrapolated path,           │ stitch_window
-              similar jersey (hist <= stitch_max_hist)       │ expires
-                                                             ▼ ▼
-                                              LIVE (same id,   forgotten;
-                                              stitches += 1)   next sighting
-                                                               is a new id
+  (none) ── high-conf detection, no match ──► LIVE ──matched──► LIVE
+                                                │
+                                     unmatched, age += 1
+                                                │ age > max_age
+                                                ▼
+                                           DEAD POOL / GALLERY
+                                            │              │
+              within stitch_window, near    │              │ persistent_reid:
+              extrapolated path, similar    │              │ kept all video;
+              kit ──► LIVE (same id,        │              │ re-entry anywhere,
+                      stitches += 1)        │              │ gallery match +
+                                            │              │ margin ──► LIVE
+                                            ▼              ▼ (same id,
+                                     forgotten (only    reentries += 1)
+                                     if not persistent)
+```
 ```
 
 Low-confidence detections (`low_thresh <= score < high_thresh`) can only

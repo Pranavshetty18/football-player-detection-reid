@@ -5,6 +5,24 @@ built on 2026-12-28; there is no earlier history to report.
 
 ## 2026-12-28
 
+### Added (persistent re-ID)
+- Whole-video persistent re-identification: appearance galleries per
+  identity (diverse exemplars + EMA prototype, capped), dead identities
+  retained for the entire video, margin-gated re-entry matching that
+  ignores position (leave the frame, return minutes later anywhere,
+  same #id) and refuses ambiguous identical-kit merges.
+- Multi-part appearance descriptor (hair/torso/shorts/legs hue +
+  brightness, 48 dims) replacing the 4-bin jersey histogram in both
+  detectors; gallery distance also used in live association
+  (simulator ID switches 43 -> 41, sample clip 14 -> exactly 10 ids).
+- CLI: any laptop video path (positional or `--input`, `~`/quotes),
+  persistent re-ID on by default (`--no-persistent-reid`,
+  `--reid-max-distance`, `--reid-margin`), per-id summary printed and
+  written to `<output>-summary.json` with segments and re-entry events.
+- `tests/test_reentry.py` (13 tests): 1500-frame absence re-entry,
+  repeated re-entries, ambiguous teammates, descriptor parts, CLI.
+  Suite: 66.
+
 ### Added
 - Initial project: YOLOv11 + OpenCV detector adapter (lazy imports,
   jersey hue histogram), from-scratch two-stage (ByteTrack-style)

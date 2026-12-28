@@ -79,7 +79,9 @@ class TrailBuffer:
     Ids unseen for ``forget_after`` frames are dropped so a long video
     does not accumulate a trail for every identity ever seen -- but the
     window is generous, so a player who reappears after a normal
-    occlusion (same id, via stitching) keeps their trail.
+    occlusion keeps their trail; after a long absence the trail is
+    dropped rather than drawing a line across the pitch -- the #id
+    label, not the trail, carries the persistent identity.
     """
 
     def __init__(self, max_points: int = 30, forget_after: int = 90):
@@ -125,9 +127,14 @@ class RunSummary:
         for t in tracks:
             entry = self._tracks.setdefault(t.track_id, {
                 "id": t.track_id, "first_frame": frame_no,
-                "last_frame": frame_no, "frames_seen": 0})
+                "last_frame": frame_no, "frames_seen": 0,
+                "segments": 1, "reentries": 0})
+            if frame_no - entry["last_frame"] > 1 and entry["frames_seen"]:
+                entry["segments"] += 1  # left and came back under same id
             entry["last_frame"] = frame_no
             entry["frames_seen"] += 1
+            entry["reentries"] = max(entry["reentries"],
+                                     getattr(t, "reentries", 0))
 
     def to_dict(self, **extra) -> dict:
         tracks = [self._tracks[tid] for tid in sorted(self._tracks)]

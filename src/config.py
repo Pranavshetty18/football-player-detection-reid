@@ -25,6 +25,15 @@ class TrackerConfig:
     stitch_window: int = 45         # frames a dead track stays stitchable
     stitch_gate_px: float = 140.0   # max extrapolated distance to stitch
     stitch_max_hist: float = 0.35   # max histogram distance to stitch
+    # Whole-video re-identification (opt-in here; the video CLI enables it).
+    # When on, dead tracks are kept in an appearance gallery for the whole
+    # video instead of expiring after stitch_window, so a player who leaves
+    # the frame and returns minutes later can reclaim the same id.
+    persistent_reid: bool = False
+    gallery_size: int = 16          # appearance exemplars kept per identity
+    reid_max_distance: float = 0.28  # max gallery distance to reclaim an id
+    reid_margin: float = 0.06       # best candidate must beat 2nd by this
+    reid_min_hits: int = 3          # sightings needed before an id is stable
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.low_thresh <= self.high_thresh <= 1.0:
@@ -47,6 +56,15 @@ class TrackerConfig:
         if not 0.0 <= self.stitch_max_hist <= 1.0:
             raise ValueError(
                 f"stitch_max_hist must be in [0, 1], got {self.stitch_max_hist}")
+        if self.gallery_size < 1:
+            raise ValueError(f"gallery_size must be >= 1, got {self.gallery_size}")
+        if not 0.0 <= self.reid_max_distance <= 1.0:
+            raise ValueError(
+                f"reid_max_distance must be in [0, 1], got {self.reid_max_distance}")
+        if not 0.0 <= self.reid_margin <= 1.0:
+            raise ValueError(f"reid_margin must be in [0, 1], got {self.reid_margin}")
+        if self.reid_min_hits < 1:
+            raise ValueError(f"reid_min_hits must be >= 1, got {self.reid_min_hits}")
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "TrackerConfig":

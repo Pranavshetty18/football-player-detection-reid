@@ -18,24 +18,40 @@ overlap for several frames, ids can swap.
   weaker honest claim (two tracks survive, no extra identities), not
   that swaps are impossible.
 - **Real fix (not claimed):** a learned re-ID embedding (face/body/
-  gait), or pose keypoints. A 4-bin hue histogram will never do this.
+  gait), or pose keypoints. Colour histograms will never do this.
 
-## 2. Long occlusion beyond `max_age` + `stitch_window`
+## 2. Leaving the frame / long absence (persistent re-ID)
 
-A player hidden longer than `max_age` (15 frames) retires to the dead
-pool; stitching can revive the same id for another `stitch_window`
-(45 frames) if a detection reappears near the extrapolated path with a
-similar jersey. Beyond that window, or far from the extrapolated path,
-the reappearance is a new identity — fragmentation by design, because
-reviving stale identities risks merging two different players.
+With `persistent_reid=True` (the video CLI default) identities never
+expire during a video: a player gone for minutes reclaims the same id
+on re-entry, anywhere in the frame, if their appearance-gallery match
+is within `reid_max_distance` and beats the second-best dormant
+identity by `reid_margin`. Position is ignored for this step, so
+camera pans/cuts do not break it. Without persistent re-ID, stitching
+only revives an id within `stitch_window` (45 frames) near the
+extrapolated path, and later reappearances are new identities.
 
-- **Tests:** stitching inside the window, expiry beyond it, rejection
-  when the reappearance is far from the path, rejection for a different
-  kit (`tests/test_tracker.py`, `tests/test_edge_cases.py`).
+Failure shapes that remain, by design:
+
+- **Ambiguous teammates:** two dormant same-kit players match almost
+  equally -> margin rule refuses, new id. Fragmentation, not a wrong
+  merge. This is the honest ceiling of colour-based re-ID.
+- **Only one dormant candidate:** a *different* same-kit player entering
+  while a teammate is off-frame can inherit the dormant id if their
+  descriptors are close. The margin cannot help when there is no
+  runner-up; stricter `--reid-max-distance` reduces this.
+- **Appearance drift:** kit change, mud, floodlight shift or a mostly
+  occluded gallery can push the true match past the distance gate.
+
+- **Tests:** re-entry after 1500 frames on the opposite side, repeated
+  re-entries, ambiguous teammates refused, distinct teammate reclaimed,
+  different kit / unknown appearance rejected, two simultaneous
+  re-entries (`tests/test_reentry.py`); stitching boundaries in
+  `tests/test_tracker.py`, `tests/test_edge_cases.py`.
 - **Evidence:** in the simulator stitching rarely triggers at the
   defaults (0 stitches) because `max_age=15` already bridges most
-  simulated occlusions. With `max_age=0` the sweep shows 415 stitches —
-  stitching does rescue identities, but ID switches still jump to 91,
+  simulated occlusions. With `max_age=0` the sweep shows 418 stitches —
+  stitching does rescue identities, but ID switches still jump to 89,
   so it is a safety net, not a substitute for keeping tracks alive.
 
 ## 3. Wrong stitch: a teammate walks into the dead track's path
@@ -73,12 +89,14 @@ is required before quoting any accuracy.
 
 ## 6. Appearance signal quality
 
-The jersey histogram uses the top half of the box, saturated pixels
-only, 4 hue bins. It degrades when: kits share a dominant hue (e.g.
-red vs orange), floodlighting shifts hue, the box is mostly grass/skin
-at distance, or a player's shirt is occluded by an opponent (the
-histogram then describes the occluder). Unknown appearance is treated
-as neutral distance 0.5 rather than a match or a mismatch.
+The descriptor splits the box into hair/torso/shorts/legs parts, each
+an 8-bin hue histogram of saturated pixels plus a 4-bin brightness
+histogram (48 dims, torso weighted most). It degrades when: kits share
+colours in every part, floodlighting shifts hue, the box is mostly
+grass/skin at distance, or a part is occluded by an opponent (that
+part then describes the occluder). Galleries of diverse views soften
+single-frame noise. Unknown appearance is neutral distance 0.5, and
+unknown appearance can never reclaim an id.
 
 ## 7. Greedy assignment vs Hungarian
 
@@ -113,5 +131,5 @@ Treat the numbers as regression tests for comparing variants
 (appearance on/off, parameter values), not as predicted match
 performance. Parameters were not tuned to the simulator beyond sanity
 checks — e.g. `appearance_weight=150` scores slightly better than the
-default 60 on these seeds (41 vs 43 switches) and the default was kept,
+default 60 on these seeds (39 vs 41 switches) and the default was kept,
 because chasing 3 synthetic seeds is overfitting.

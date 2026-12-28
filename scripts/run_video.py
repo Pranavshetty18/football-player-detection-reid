@@ -1,9 +1,18 @@
 """Track players in a video: detector -> tracker -> annotated video out.
 
-Real footage (YOLOv11, downloads weights on first run):
+Give it any video file on your laptop (drag the file into the terminal
+to paste its path, quotes and ~ are handled):
 
     pip install -r requirements-video.txt
-    python -m scripts.run_video input.mp4 --out tracked.mp4
+    python -m scripts.run_video "/path/to/match.mp4" --out tracked.mp4
+    python -m scripts.run_video --input ~/Movies/match.mov
+
+Persistent re-identification is ON by default: every identity is kept
+in an appearance gallery for the whole video, so a player who leaves
+the frame and comes back -- anywhere in the frame, minutes later --
+gets the same #id back when the match is unambiguous. The terminal
+prints every id with first/last frame and re-entry count, and a
+``<output>-summary.json`` is written next to the annotated video.
 
 No footage handy? Generate the synthetic sample clip and run the same
 pipeline with the blob detector (plain OpenCV, no model download). The
@@ -41,7 +50,12 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m scripts.run_video",
         description="Detect + track players in a video and write an "
                     "annotated copy with a stable #id per player.")
-    ap.add_argument("input", help="input video file (mp4/avi/mov/...)")
+    ap.add_argument("input", nargs="?", default=None,
+                    help="input video file (mp4/avi/mov/...); any path on "
+                         "your laptop -- drag the file into the terminal "
+                         "to paste its path")
+    ap.add_argument("--input", dest="input_opt", default=None, metavar="PATH",
+                    help="same as the positional input path")
     ap.add_argument("--out", default="tracked.mp4",
                     help="annotated output video (default: tracked.mp4)")
     ap.add_argument("--weights", default="yolo11n.pt",
@@ -63,8 +77,20 @@ def build_parser() -> argparse.ArgumentParser:
                     help="motion-trail length in frames per player "
                          "(default: 30, 0 disables)")
     ap.add_argument("--summary-json", default=None, metavar="PATH",
-                    help="also write run stats (frames, identities, "
-                         "per-id first/last frame, stitches) as JSON")
+                    help="write run stats JSON here (default: "
+                         "<output-stem>-summary.json next to --out)")
+    ap.add_argument("--no-persistent-reid", action="store_true",
+                    help="disable whole-video re-identification (ids then "
+                         "expire shortly after a player leaves the frame)")
+    ap.add_argument("--reid-max-distance", type=float, default=0.28,
+                    metavar="D",
+                    help="max appearance-gallery distance to reclaim an "
+                         "old id after re-entry, in [0, 1] (default: 0.28; "
+                         "lower = stricter, fewer wrong merges)")
+    ap.add_argument("--reid-margin", type=float, default=0.06, metavar="M",
+                    help="best gallery match must beat the second-best "
+                         "dormant identity by this much, in [0, 1] "
+                         "(default: 0.06; protects identical-kit teammates)")
     return ap
 
 
@@ -77,6 +103,17 @@ def parse_args(argv=None):
         ap.error(f"--max-frames must be >= 1, got {args.max_frames}")
     if args.trails < 0:
         ap.error(f"--trails must be >= 0, got {args.trails}")
+    if args.input and args.input_opt and args.input != args.input_opt:
+        ap.error("give the input video once (positional or --input)")
+    args.input = args.input_opt or args.input
+    if not args.input:
+        ap.error("no input video: python -m scripts.run_video "
+                 '"/path/to/match.mp4" --out tracked.mp4')
+    for name in ("reid_max_distance", "reid_margin"):
+        value = getattr(args, name)
+        if not 0.0 <= value <= 1.0:
+            ap.error(f"--{name.replace('_', '-')} must be in [0, 1], "
+                     f"got {value}")
     return args
 
 
@@ -110,6 +147,7 @@ def make_detector(args):
 
 def _preflight(in_path: Path, out: Path) -> None:
     """Cheap checks that must fail before loading a (heavy) detector."""
+    in_path = in_path.expanduser()
     if not in_path.is_file():
         raise VideoError(f"input video not found: {in_path}")
     if in_path.resolve() == out.resolve():
@@ -128,7 +166,8 @@ def run_video(input_path, out_path, detector, *, tracker=None,
     Raises :class:`VideoError` with a plain-language message on any
     input/output problem instead of a traceback or a silent empty file.
     """
-    in_path, out = Path(input_path), Path(out_path)
+    in_path = Path(input_path).expanduser()
+    out = Path(out_path).expanduser()
     _preflight(in_path, out)
     if max_frames is not None and max_frames < 1:
         raise VideoError(f"max_frames must be >= 1, got {max_frames}")
@@ -152,7 +191,8 @@ def run_video(input_path, out_path, detector, *, tracker=None,
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
 
-        tracker = tracker if tracker is not None else Tracker()
+        tracker = tracker if tracker is not None else Tracker(
+            persistent_reid=True, max_age=30)
         trails = TrailBuffer(max_points=trail_len)
         summary = RunSummary()
         frame_no = 0
@@ -205,6 +245,9 @@ def run_video(input_path, out_path, detector, *, tracker=None,
             "width": width,
             "height": height,
             "stitches": tracker.stitches,
+            "persistent_reid": tracker.persistent_reid,
+            "reentries": tracker.reentries,
+            "reentry_events": tracker.reentry_events,
             "truncated_by_max_frames": truncated,
         }
         if summary_json:
@@ -216,15 +259,26 @@ def run_video(input_path, out_path, detector, *, tracker=None,
             writer.release()
 
 
+def default_summary_path(out: str) -> str:
+    path = Path(out).expanduser()
+    return str(path.with_name(f"{path.stem}-summary.json"))
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
+    summary_json = args.summary_json or default_summary_path(args.out)
     try:
         _preflight(Path(args.input), Path(args.out))
         detector = make_detector(args)
+        tracker = Tracker(
+            persistent_reid=not args.no_persistent_reid,
+            max_age=30,
+            reid_max_distance=args.reid_max_distance,
+            reid_margin=args.reid_margin)
         summary = run_video(
-            args.input, args.out, detector,
+            args.input, args.out, detector, tracker=tracker,
             max_frames=args.max_frames, trail_len=args.trails,
-            summary_json=args.summary_json, conf=args.conf,
+            summary_json=summary_json, conf=args.conf,
             detector_name=args.detector)
     except VideoError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -233,9 +287,13 @@ def main(argv=None) -> int:
         if summary["truncated_by_max_frames"] else ""
     print(f"{summary['frames_processed']} frames{note}, "
           f"{summary['identities']} identities, "
+          f"{summary['reentries']} re-entries with the same id, "
           f"{summary['stitches']} occlusion stitches -> {args.out}")
-    if args.summary_json:
-        print(f"summary -> {args.summary_json}")
+    for t in summary["tracks"]:
+        print(f"  #{t['id']}: frames {t['first_frame']}-{t['last_frame']}, "
+              f"seen {t['frames_seen']}, segments {t['segments']}, "
+              f"re-entries {t['reentries']}")
+    print(f"summary -> {summary_json}")
     return 0
 
 

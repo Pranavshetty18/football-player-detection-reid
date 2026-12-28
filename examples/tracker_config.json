@@ -6,5 +6,10 @@
   "appearance_weight": 60.0,
   "stitch_window": 45,
   "stitch_gate_px": 140.0,
-  "stitch_max_hist": 0.35
+  "stitch_max_hist": 0.35,
+  "persistent_reid": false,
+  "gallery_size": 16,
+  "reid_max_distance": 0.28,
+  "reid_margin": 0.06,
+  "reid_min_hits": 3
 }
