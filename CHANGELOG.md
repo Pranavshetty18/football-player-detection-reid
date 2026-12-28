@@ -24,9 +24,12 @@ built on 2026-12-28; there is no earlier history to report.
   `docs/ablations.md` from actual runs; CLI flags for
   `scripts/evaluate.py` (`--seeds`, `--players`, `--frames`).
 - Architecture and failure-modes docs (`docs/architecture.md`,
-  `docs/failure-modes.md`), examples, `pyproject.toml`, `Makefile`,
-  and a GitHub Actions CI workflow (Python 3.10–3.12, pytest plus
-  synthetic smoke tests).
+  `docs/failure-modes.md`), examples, `pyproject.toml`, and `Makefile`.
+- A GitHub Actions CI workflow (Python 3.10–3.12, pytest plus synthetic
+  smoke tests) is prepared at `.github/workflows/ci.yml` but not yet
+  pushed: the automation identity used for pushes lacks the GitHub
+  `workflows` permission (403 on tree creation). It needs that
+  permission granted, or one manual commit via the GitHub UI.
 - Edge-case tests: empty detections, duplicate boxes, long-occlusion
   stitching boundaries, identical kits, simulator determinism, and
   config validation.
