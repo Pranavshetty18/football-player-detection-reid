@@ -30,6 +30,22 @@ built on 2026-12-28; there is no earlier history to report.
   pushed: the automation identity used for pushes lacks the GitHub
   `workflows` permission (403 on tree creation). It needs that
   permission granted, or one manual commit via the GitHub UI.
+- Real video demo: `scripts/run_video.py` gained `--conf`, `--max-frames`,
+  `--trails N` (0 = off), `--summary-json`, `--detector {yolo,blob}` and
+  plain-language errors (missing/corrupt input, unwritable output,
+  `--out` == input) checked before any model loads. Annotation moved to
+  `src/annotation.py`: per-identity colours, filled `#id` labels that stay
+  in-frame at the edges, tapering motion trails, per-id run summary.
+- `scripts/make_sample_video.py` generates a synthetic sample clip
+  (simulator-driven kit-coloured players, shirt numbers = ground truth)
+  and a saturated-blob detector runs the full pipeline on it with plain
+  OpenCV — no footage or YOLO download. The blob detector is explicitly
+  not a person detector; default-seed run yields 14 identities for 10
+  synthetic players (merged silhouettes at crossings), reported as-is.
+- Video-demo tests (`tests/test_video_demo.py`, 22 tests): annotation,
+  trails, summary JSON, CLI validation and the full pipeline driven by a
+  fake detector + fake cv2, so they run without heavy dependencies; the
+  real-OpenCV blob/render test skips when OpenCV is absent. Suite: 53.
 - Edge-case tests: empty detections, duplicate boxes, long-occlusion
   stitching boundaries, identical kits, simulator determinism, and
   config validation.

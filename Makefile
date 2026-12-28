@@ -1,6 +1,6 @@
 PYTHON ?= python3
 
-.PHONY: test evaluate sweep example video-deps
+.PHONY: test evaluate sweep example video-deps demo
 
 test:            ## run the test suite (stdlib + pytest only)
 	$(PYTHON) -m pytest -q
@@ -16,3 +16,7 @@ example:         ## smallest end-to-end run, no video or downloads
 
 video-deps:      ## heavy deps for real footage only (ultralytics + opencv)
 	$(PYTHON) -m pip install -r requirements-video.txt
+
+demo:            ## synthetic clip -> annotated video (needs opencv: make video-deps)
+	$(PYTHON) -m scripts.make_sample_video --out sample.mp4
+	$(PYTHON) -m scripts.run_video sample.mp4 --out tracked-sample.mp4 --detector blob --summary-json summary.json

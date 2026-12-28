@@ -65,3 +65,44 @@ class YoloDetector:
                 box=tuple(float(v) for v in box), score=float(score),
                 appearance=jersey_histogram(frame_bgr, box)))
         return nms(dets, iou_threshold=0.5)
+
+
+class SaturatedBlobDetector:
+    """Detector for the SYNTHETIC sample clip only -- not a person detector.
+
+    ``scripts.make_sample_video`` draws players as solid, highly saturated
+    kit-coloured bodies on a muted pitch, so a saturation threshold +
+    contours recovers their boxes with plain OpenCV and no model download.
+    That makes the tracker/annotation demo runnable end-to-end without
+    footage or YOLO weights. It will not find real players in real
+    footage; use :class:`YoloDetector` for that.
+
+    ``score`` is a constant 0.95 placeholder (there is no confidence to
+    report), chosen above the tracker's high-confidence threshold.
+    """
+
+    def __init__(self, min_area: int = 400, saturation: int = 140):
+        self.min_area = min_area
+        self.saturation = saturation
+
+    def detect(self, frame_bgr) -> list[Detection]:
+        import cv2
+        hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
+        mask = cv2.inRange(hsv, (0, self.saturation, 60), (180, 255, 255))
+        # Close the white shirt-number hole and smooth the silhouette.
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(
+            mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        dets = []
+        for contour in contours:
+            if cv2.contourArea(contour) < self.min_area:
+                continue
+            x, y, w, h = cv2.boundingRect(contour)
+            box = (float(x), float(y), float(x + w), float(y + h))
+            dets.append(Detection(
+                box=box, score=0.95,
+                appearance=jersey_histogram(frame_bgr, box)))
+        # Deterministic order (left to right) so runs are reproducible.
+        dets.sort(key=lambda d: d.box[0])
+        return nms(dets, iou_threshold=0.5)

@@ -53,15 +53,58 @@ tests construct explicitly.
 
 ```bash
 pip install -r requirements.txt          # tracker + simulator + tests
-python -m pytest -q                      # 31 tests, no GPU/downloads
+python -m pytest -q                      # 53 tests, no GPU/downloads
 python -m scripts.evaluate               # synthetic ablations
 python -m scripts.sweep                  # parameter sweep tables
 python examples/track_synthetic.py       # config -> tracker -> metrics
 make test evaluate                       # same via Makefile
 
 pip install -r requirements-video.txt    # ultralytics + opencv
-python -m scripts.run_video match.mp4 --out tracked.mp4
+python -m scripts.run_video input.mp4 --out tracked.mp4
 ```
+
+## Video demo: video in, annotated video out
+
+The output video carries a per-identity colour, a filled `#id` label
+(readable at the frame edges, where plain text used to clip off), and a
+tapering motion trail per player:
+
+```bash
+pip install -r requirements-video.txt
+python -m scripts.run_video input.mp4 --out tracked.mp4
+
+# Options: confidence floor, quick preview, trail length, stats JSON
+python -m scripts.run_video input.mp4 --out tracked.mp4 \
+    --conf 0.25 --max-frames 300 --trails 45 --summary-json summary.json
+```
+
+`--conf` defaults to 0.15 on purpose: low-confidence detections feed the
+tracker's rescue stage, so raising it past ~0.5 disables that stage.
+`--trails 0` turns trails off. `--summary-json` writes frames processed,
+identity count, occlusion stitches, and each id's first/last frame and
+frames seen. Missing/corrupt input, an unwritable output, or
+`--out` pointing at the input itself fail with a plain error message
+and exit code 1, before any model is loaded.
+
+**No footage handy?** Generate a synthetic sample clip and run the same
+pipeline on it — no model download needed:
+
+```bash
+python -m scripts.make_sample_video --out sample.mp4
+python -m scripts.run_video sample.mp4 --out tracked-sample.mp4 \
+    --detector blob --summary-json summary.json
+```
+
+The sample clip is kit-coloured bodies on a muted pitch, moved by the
+same simulator as the metrics above; white shirt numbers are ground
+truth you can check the `#id` labels against. `--detector blob` finds
+those bodies by colour saturation with plain OpenCV — it is **not** a
+person detector and will not work on real footage (that is what the
+default `--detector yolo` is for). Expect more identities than the 10
+synthetic players (14 on the default seed): at crossings the silhouettes
+merge into one blob, and a merged-then-split player can come back with a
+new id despite stitching. That fragmentation is the failure mode this
+repo measures, visible rather than hidden.
 
 ## Layout
 
@@ -71,8 +114,12 @@ python -m scripts.run_video match.mp4 --out tracked.mp4
 - `src/metrics.py` — ID switches, fragmentation, coverage from scratch
 - `src/config.py` — validated `TrackerConfig`, JSON-loadable
   (`examples/tracker_config.json`); bad values/typos raise immediately
-- `src/detector.py` — YOLOv11 (ultralytics) + OpenCV jersey histogram (lazy imports)
-- `scripts/evaluate.py`, `scripts/sweep.py`, `scripts/run_video.py`
+- `src/detector.py` — YOLOv11 (ultralytics) + OpenCV jersey histogram (lazy
+  imports); saturated-blob detector for the synthetic sample clip only
+- `src/annotation.py` — per-id colours, filled labels, trails, run summary
+  (pure stdlib; only the drawing call touches OpenCV)
+- `scripts/evaluate.py`, `scripts/sweep.py`, `scripts/run_video.py`,
+  `scripts/make_sample_video.py`
 - `docs/architecture.md` — pipeline, cost function, track lifecycle
 - `docs/failure-modes.md` — identical kits, camera motion, wrong
   stitches, simulator bias, and the rest of what breaks
