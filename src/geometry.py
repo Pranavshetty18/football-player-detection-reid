@@ -20,7 +20,8 @@ class Detection:
         return ((x1 + x2) / 2, (y1 + y2) / 2)
 
 
-def iou(a: tuple, b: tuple) -> float:
+def iou(a: tuple[float, float, float, float],
+        b: tuple[float, float, float, float]) -> float:
     ax1, ay1, ax2, ay2 = a
     bx1, by1, bx2, by2 = b
     ix1, iy1 = max(ax1, bx1), max(ay1, by1)

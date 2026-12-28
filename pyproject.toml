@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "football-player-detection-reid"
+version = "0.2.0"
+description = "YOLOv11 + OpenCV player detection with an occlusion-aware two-stage tracker, jersey appearance, and tracklet stitching"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# The tracker, simulator, metrics and tests are stdlib-only on purpose.
+dependencies = []
+
+[project.optional-dependencies]
+video = ["ultralytics", "opencv-python-headless", "numpy"]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["src", "scripts"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

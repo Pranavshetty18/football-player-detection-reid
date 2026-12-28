@@ -27,6 +27,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .config import TrackerConfig
 from .geometry import Detection, iou
 
 
@@ -35,6 +36,25 @@ def histogram_distance(a: tuple[float, ...], b: tuple[float, ...]) -> float:
     if not a or not b or len(a) != len(b):
         return 0.5
     return 1.0 - sum(min(x, y) for x, y in zip(a, b))
+
+
+def _dedupe(detections: list[Detection]) -> list[Detection]:
+    """Drop exact-duplicate boxes (same box, same jersey), higher score wins.
+
+    Input order is preserved so association tie-breaking is unchanged for
+    duplicate-free input (the simulator's regression numbers rely on it).
+    """
+    kept: list[Detection] = []
+    for det in detections:
+        for i, other in enumerate(kept):
+            if (det.box == other.box and histogram_distance(
+                    det.appearance, other.appearance) <= 0.1):
+                if det.score > other.score:
+                    kept[i] = det
+                break
+        else:
+            kept.append(det)
+    return kept
 
 
 @dataclass
@@ -57,14 +77,22 @@ class Track:
 
 
 class Tracker:
-    def __init__(self, high_thresh=0.5, low_thresh=0.15, max_age=15,
-                 gate_px=90.0, appearance_weight=60.0,
-                 stitch_window=45, stitch_gate_px=140.0, stitch_max_hist=0.35):
-        self.high_thresh, self.low_thresh = high_thresh, low_thresh
-        self.max_age, self.gate_px = max_age, gate_px
-        self.appearance_weight = appearance_weight
-        self.stitch_window, self.stitch_gate_px = stitch_window, stitch_gate_px
-        self.stitch_max_hist = stitch_max_hist
+    """Stateful tracker: feed one frame of detections per ``update`` call.
+
+    Pass a :class:`~src.config.TrackerConfig`, or individual keyword
+    overrides (validated the same way), e.g. ``Tracker(max_age=5)``.
+    """
+
+    def __init__(self, config: TrackerConfig | None = None, **overrides: float):
+        if config is not None and overrides:
+            raise TypeError("pass either config= or keyword overrides, not both")
+        cfg = config if config is not None else TrackerConfig.from_dict(overrides)
+        self.config = cfg
+        self.high_thresh, self.low_thresh = cfg.high_thresh, cfg.low_thresh
+        self.max_age, self.gate_px = cfg.max_age, cfg.gate_px
+        self.appearance_weight = cfg.appearance_weight
+        self.stitch_window, self.stitch_gate_px = cfg.stitch_window, cfg.stitch_gate_px
+        self.stitch_max_hist = cfg.stitch_max_hist
         self.tracks: list[Track] = []
         self.dead: list[Track] = []       # recently ended, candidates for stitching
         self.next_id = 1
@@ -83,7 +111,7 @@ class Tracker:
         return dist + self.appearance_weight * histogram_distance(
             track.appearance, det.appearance) - overlap_bonus
 
-    def _associate(self, tracks, dets):
+    def _associate(self, tracks: list[Track], dets: list[Detection]):
         pairs = []
         for ti, t in enumerate(tracks):
             for di, d in enumerate(dets):
@@ -100,6 +128,13 @@ class Tracker:
     # -- main step ----------------------------------------------------------
     def update(self, detections: list[Detection]) -> list[Track]:
         self.frame += 1
+        # Exact duplicates (a detector double-firing on one player) must
+        # not spawn a second identity. Only identical boxes with a
+        # near-identical jersey are dropped: near-duplicates are the
+        # detector's NMS job, and two genuinely overlapping players can
+        # legitimately have very high IoU (opponents at a crossing can
+        # share a box exactly, separated only by kit colour).
+        detections = _dedupe(list(detections))
         high = [d for d in detections if d.score >= self.high_thresh]
         low = [d for d in detections if self.low_thresh <= d.score < self.high_thresh]
 

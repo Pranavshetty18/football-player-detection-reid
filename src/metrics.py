@@ -11,7 +11,12 @@ from __future__ import annotations
 from .geometry import iou
 
 
-def evaluate(predicted_per_frame, gt_per_frame, iou_threshold=0.4):
+Box = tuple[float, float, float, float]
+
+
+def evaluate(predicted_per_frame: list[list[tuple[int, Box]]],
+             gt_per_frame: list[dict[int, Box]],
+             iou_threshold: float = 0.4) -> dict:
     """predicted_per_frame[f] = list of (track_id, box)."""
     last_track: dict[int, int] = {}
     tracks_per_player: dict[int, set] = {}

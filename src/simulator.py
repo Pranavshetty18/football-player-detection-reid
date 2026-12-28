@@ -38,8 +38,10 @@ class Player:
     vy: float
 
 
-def simulate(n_players=14, frames=300, seed=7, miss_rate=0.04,
-             jitter_px=3.0, occlusion_pairs=6):
+def simulate(n_players: int = 14, frames: int = 300, seed: int = 7,
+             miss_rate: float = 0.04, jitter_px: float = 3.0,
+             occlusion_pairs: int = 6
+             ) -> tuple[list[list[Detection]], list[dict[int, tuple]]]:
     """Return (detections_per_frame, ground_truth_per_frame).
 
     ground_truth_per_frame[f] = {player_id: box}
@@ -47,7 +49,11 @@ def simulate(n_players=14, frames=300, seed=7, miss_rate=0.04,
     boxes overlap heavily the rear player is either dropped or emitted
     at low confidence (0.2-0.4), like a real detector under occlusion.
     """
-    rng = random.Random(seed)
+    if n_players < 1 or frames < 1:
+        raise ValueError("n_players and frames must be >= 1")
+    if not 0.0 <= miss_rate <= 1.0:
+        raise ValueError(f"miss_rate must be in [0, 1], got {miss_rate}")
+    rng = random.Random(seed)  # local RNG: same seed -> identical episode
     players = []
     for i in range(n_players):
         kit = "home" if i % 2 == 0 else "away"

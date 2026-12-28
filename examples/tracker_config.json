@@ -1,0 +1,10 @@
+{
+  "high_thresh": 0.5,
+  "low_thresh": 0.15,
+  "max_age": 15,
+  "gate_px": 90.0,
+  "appearance_weight": 60.0,
+  "stitch_window": 45,
+  "stitch_gate_px": 140.0,
+  "stitch_max_hist": 0.35
+}

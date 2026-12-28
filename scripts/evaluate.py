@@ -1,6 +1,6 @@
 """Synthetic evaluation: full tracker vs ablations.
 
-Run:  python -m scripts.evaluate
+Run:  python -m scripts.evaluate [--seeds 7,21,99] [--players 14] [--frames 300]
 The ablations are the point -- they show what each unorthodox piece buys:
   full            two-stage + appearance + stitching
   no_appearance   motion only (generic tutorial tracker)
@@ -8,6 +8,7 @@ The ablations are the point -- they show what each unorthodox piece buys:
   no_low_stage    low-confidence rescue disabled (ByteTrack stage removed)
 All numbers are on the synthetic simulator, NOT real match footage.
 """
+import argparse
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,7 +18,7 @@ from src.tracker import Tracker
 from src.metrics import evaluate
 
 
-def run(dets, gt, **kwargs):
+def run(dets: list, gt: list, **kwargs: float) -> dict:
     tracker = Tracker(**kwargs)
     predicted = []
     for frame_dets in dets:
@@ -29,10 +30,18 @@ def run(dets, gt, **kwargs):
     return result
 
 
-def main():
-    for seed in (7, 21, 99):
-        dets, gt = simulate(seed=seed)
-        print(f"\nseed={seed}  players=14 frames=300 (synthetic)")
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Synthetic tracker ablations")
+    ap.add_argument("--seeds", default="7,21,99",
+                    help="comma-separated simulator seeds")
+    ap.add_argument("--players", type=int, default=14)
+    ap.add_argument("--frames", type=int, default=300)
+    args = ap.parse_args()
+    for seed in (int(s) for s in args.seeds.split(",") if s.strip()):
+        dets, gt = simulate(n_players=args.players, frames=args.frames,
+                            seed=seed)
+        print(f"\nseed={seed}  players={args.players} "
+              f"frames={args.frames} (synthetic)")
         for name, kwargs in [
             ("full", {}),
             ("no_appearance", {"appearance_weight": 0.0}),
